@@ -10,14 +10,20 @@ A Fusion (Fusion 360) add-in that saves the flat faces you select as DXF files f
 
 ## Install
 
-1. Download or clone this repository.
-2. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**.
-3. Click **+** and choose the inner `ExportFacesAsDxf` folder, the one that contains `ExportFacesAsDxf.manifest`.
-4. Select **ExportFacesAsDxf** in the list and run it.
-
-To have the button available every time Fusion starts, turn on **Run on Startup** for the add-in.
+1. Download [ExportFacesAsDxf.zip](https://github.com/tiblu/ExportFacesAsDxf/releases/latest/download/ExportFacesAsDxf.zip).
+2. Unzip it somewhere it can stay, such as your Documents folder. Fusion runs the add-in from there, so don't delete or move the folder afterwards.
+   On Windows, right-click the file and choose **Extract All**. Opening the ZIP file without extracting it isn't enough.
+3. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**.
+4. Click **+**, choose **Script or add-in from device**, and pick the `ExportFacesAsDxf` folder that contains `ExportFacesAsDxf.manifest`.
+5. Select **ExportFacesAsDxf** in the list and run it. Turn on **Run on Startup** to have its button there every time Fusion starts.
 
 Fusion may ask for permission to read the add-in's dialog page and to save files in the folder you choose.
+
+**To update,** stop the add-in, replace the files in the folder with the ones from the new ZIP, and run it again.
+
+**To remove it,** stop the add-in, unlink it in **Scripts and Add-Ins**, and delete the folder.
+
+If it doesn't start, update Fusion first: the add-in needs a version that can run TypeScript add-ins.
 
 ## Use
 
@@ -62,6 +68,16 @@ node --test "tests/*.test.ts"
 
 The simulated Fusion covers only what the add-in uses, and the dialog page isn't tested, so try changes in Fusion too.
 
+To make the ZIP file for a release, run this on the committed version:
+
+```sh
+git archive --format=zip --output=ExportFacesAsDxf.zip HEAD ExportFacesAsDxf LICENSE
+```
+
 The add-in writes what it's doing to Fusion's **Text Commands** window, in lines that start with `Export faces as DXF:`.
 
 So far it has only been used in Fusion on Windows. The manifest also allows macOS, but that's untested.
+
+## License
+
+[MIT](LICENSE)
