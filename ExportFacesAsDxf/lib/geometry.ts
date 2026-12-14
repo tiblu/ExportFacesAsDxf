@@ -1,5 +1,5 @@
 /**
- * Turns the boundary of a planar face into flat, closed contours.
+ * Turns the boundary of a planar face into flat contours.
  * No Fusion API in here, so it can be tested outside Fusion. All lengths are in cm,
  * which is what the Fusion API always uses internally.
  */
@@ -24,12 +24,18 @@ export interface Vertex {
     x: number;
     y: number;
     bulge: number;
+    /** The line that goes from here to the next vertex. A curve has many vertices with the same number. */
+    line: number;
 }
 
-/** A closed contour. */
+/**
+ * A hole or the outline. Its lines are the edges of the face, numbered throughout the face.
+ * It's closed, unless lines were removed from it.
+ */
 export type Contour =
-    | { kind: "circle"; x: number; y: number; radius: number }
-    | { kind: "path"; vertices: Vertex[] };
+    | { kind: "circle"; hole: boolean; x: number; y: number; radius: number; line: number }
+    | { kind: "path"; hole: boolean; closed: boolean; vertices: Vertex[] };
+type Path = Extract<Contour, { kind: "path" }>;
 
 export interface FlatFace {
     /** Inner contours first, so holes are cut before the part comes loose. */
@@ -122,13 +128,15 @@ function chain(pieces: Piece[]): Piece[] {
     return path;
 }
 
-function toVertices(path: Piece[]): Vertex[] {
+/** Numbers the pieces as lines, starting with `line`. */
+function toVertices(path: Piece[], line: number): Vertex[] {
     const out: Vertex[] = [];
-    for (const p of path) {
+    path.forEach((p, i) => {
+        const put = (x: number, y: number, bulge: number) => out.push({ x, y, bulge, line: line + i });
         if (p.kind === "points") {
             // The last point is the first point of the next piece.
-            for (const [x, y] of p.points.slice(0, -1)) out.push({ x, y, bulge: 0 });
-            continue;
+            for (const [x, y] of p.points.slice(0, -1)) put(x, y, 0);
+            return;
         }
         const [sx, sy] = p.start;
         const [ex, ey] = p.end;
@@ -137,13 +145,14 @@ function toVertices(path: Piece[]): Vertex[] {
         const height = ((p.mid[0] - (sx + ex) / 2) * (ey - sy) - (p.mid[1] - (sy + ey) / 2) * (ex - sx)) / chord;
         const bulge = (2 * height) / chord;
         if (Math.abs(bulge) <= 1) {
-            out.push({ x: sx, y: sy, bulge });
+            put(sx, sy, bulge);
         } else {
             // More than half a circle: split it, because some readers draw large bulges badly.
             const half = (Math.sqrt(1 + bulge * bulge) - 1) / bulge;
-            out.push({ x: sx, y: sy, bulge: half }, { x: p.mid[0], y: p.mid[1], bulge: half });
+            put(sx, sy, half);
+            put(p.mid[0], p.mid[1], half);
         }
-    }
+    });
     return out;
 }
 
@@ -179,12 +188,16 @@ export function flatten(normal: V3, loops: Loop3[]): FlatFace {
     const flat = (p: V3): V2 => [dot(p, x), dot(p, y)];
 
     const sorted = [...loops].sort((a, b) => Number(a.outer) - Number(b.outer));
+    let lines = 0;
     const contours = sorted.map((loop): Contour => {
+        const hole = !loop.outer;
+        const line = lines;
+        lines += loop.edges.length;
         const [only] = loop.edges;
         if (!only) throw new Error("This face has an empty outline.");
         if (loop.edges.length === 1 && only.kind === "circle") {
             const [cx, cy] = flat(only.center);
-            return { kind: "circle", x: cx, y: cy, radius: only.radius };
+            return { kind: "circle", hole, x: cx, y: cy, radius: only.radius, line };
         }
         const pieces = loop.edges.map((e): Piece => {
             if (e.kind === "line") return { kind: "points", points: [flat(e.start), flat(e.end)] };
@@ -192,7 +205,7 @@ export function flatten(normal: V3, loops: Loop3[]): FlatFace {
             if (e.kind === "points" && e.points.length > 1) return { kind: "points", points: e.points.map(flat) };
             throw new Error("This face has an edge that can't be converted.");
         });
-        return { kind: "path", vertices: toVertices(chain(pieces)) };
+        return { kind: "path", hole, closed: true, vertices: toVertices(chain(pieces), line) };
     });
 
     const all = contours.flatMap(extremes);
@@ -210,24 +223,68 @@ export function flatten(normal: V3, loops: Loop3[]): FlatFace {
     return { contours, width: maxX - minX, height: maxY - minY };
 }
 
-/** SVG path data for the preview, made from the same contours as the DXF. */
-export function toSvgPath(face: FlatFace): string {
+/** The parts of a closed path that are left when only some of its lines are kept. */
+function partsOf(path: Path, keeps: (line: number) => boolean): Path[] {
+    const { vertices } = path;
+    const n = vertices.length;
+    const kept = vertices.map((v) => keeps(v.line));
+    if (!kept.includes(false)) return [path];
+    const parts: Path[] = [];
+    for (let i = 0; i < n; i++) {
+        if (!kept[i] || kept[(i + n - 1) % n]) continue; // A part starts after a gap.
+        const part: Vertex[] = [];
+        let end = i;
+        for (; kept[end % n]; end++) part.push(vertices[end % n]);
+        part.push({ ...vertices[end % n], bulge: 0 });
+        parts.push({ ...path, closed: false, vertices: part });
+    }
+    return parts;
+}
+
+/** The face without some of its lines. Everything else stays where it was. */
+export function withoutLines(face: FlatFace, removed: number[]): FlatFace {
+    const gone = new Set(removed);
+    const contours = face.contours.flatMap((c): Contour[] =>
+        c.kind === "circle" ? (gone.has(c.line) ? [] : [c]) : partsOf(c, (line) => !gone.has(line)));
+    return { ...face, contours };
+}
+
+/** SVG path data for a contour. */
+function toSvgPath(c: Contour, height: number): string {
     const n = (v: number) => String(Number(v.toFixed(5)));
-    const pt = (x: number, y: number) => `${n(x)} ${n(face.height - y)}`;
-    return face.contours
-        .map((c) => {
-            if (c.kind === "circle") {
-                const r = n(c.radius);
-                const west = pt(c.x - c.radius, c.y);
-                return `M${west}A${r} ${r} 0 1 0 ${pt(c.x + c.radius, c.y)}A${r} ${r} 0 1 0 ${west}Z`;
-            }
-            const steps = c.vertices.map((a, i) => {
-                const b = c.vertices[(i + 1) % c.vertices.length];
-                if (!a.bulge) return `L${pt(b.x, b.y)}`;
-                const r = n(arcOf(a, b).r);
-                return `A${r} ${r} 0 ${Math.abs(a.bulge) > 1 ? 1 : 0} ${a.bulge > 0 ? 0 : 1} ${pt(b.x, b.y)}`;
-            });
-            return `M${pt(c.vertices[0].x, c.vertices[0].y)}${steps.join("")}Z`;
-        })
-        .join("");
+    const pt = (x: number, y: number) => `${n(x)} ${n(height - y)}`;
+    if (c.kind === "circle") {
+        const r = n(c.radius);
+        const west = pt(c.x - c.radius, c.y);
+        return `M${west}A${r} ${r} 0 1 0 ${pt(c.x + c.radius, c.y)}A${r} ${r} 0 1 0 ${west}Z`;
+    }
+    const { vertices, closed } = c;
+    const steps = (closed ? vertices : vertices.slice(0, -1)).map((a, i) => {
+        const b = vertices[(i + 1) % vertices.length];
+        if (!a.bulge) return `L${pt(b.x, b.y)}`;
+        const r = n(arcOf(a, b).r);
+        return `A${r} ${r} 0 ${Math.abs(a.bulge) > 1 ? 1 : 0} ${a.bulge > 0 ? 0 : 1} ${pt(b.x, b.y)}`;
+    });
+    return `M${pt(vertices[0].x, vertices[0].y)}${steps.join("")}${closed ? "Z" : ""}`;
+}
+
+/** A contour for the preview, as SVG path data: the whole, and each line by itself. */
+export interface PreviewContour {
+    hole: boolean;
+    path: string;
+    lines: { line: number; path: string }[];
+}
+
+/** The preview is made from the same contours as the DXF. */
+export function toPreview(face: FlatFace): PreviewContour[] {
+    return face.contours.map((c) => {
+        const path = toSvgPath(c, face.height);
+        if (c.kind === "circle") return { hole: c.hole, path, lines: [{ line: c.line, path }] };
+        const lines = [...new Set(c.vertices.map((v) => v.line))];
+        return {
+            hole: c.hole,
+            path,
+            lines: lines.map((line) => ({ line, path: toSvgPath(partsOf(c, (l) => l === line)[0], face.height) })),
+        };
+    });
 }

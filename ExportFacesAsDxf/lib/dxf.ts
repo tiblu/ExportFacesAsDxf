@@ -36,7 +36,7 @@ export function toDxf(face: FlatFace, unit: Unit): string {
             return;
         }
         put(0, "LWPOLYLINE", 5, handle(), 330, "1F", 100, "AcDbEntity", 8, "0", 100, "AcDbPolyline");
-        put(90, c.vertices.length, 70, 1);
+        put(90, c.vertices.length, 70, c.closed ? 1 : 0);
         for (const v of c.vertices) {
             put(10, len(v.x), 20, len(v.y));
             if (v.bulge) put(42, num(v.bulge));

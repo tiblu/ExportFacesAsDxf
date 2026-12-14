@@ -6,7 +6,7 @@
 	"description":	{
 		"":	"Create DXF for cutting from selected faces"
 	},
-	"version":	"0.1.15",
+	"version":	"0.3.0",
 	"runOnStartup":	false,
 	"supportedOS":	"windows|mac",
 	"editEnabled":	true,

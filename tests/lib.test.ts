@@ -1,7 +1,7 @@
 // Run with: node --test "tests/*.test.ts"
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flatten, toSvgPath } from "../ExportFacesAsDxf/lib/geometry.ts";
+import { flatten, toPreview, withoutLines } from "../ExportFacesAsDxf/lib/geometry.ts";
 import type { Edge3, V3 } from "../ExportFacesAsDxf/lib/geometry.ts";
 import { toDxf } from "../ExportFacesAsDxf/lib/dxf.ts";
 import { fileAddress, folderIn } from "../ExportFacesAsDxf/lib/paths.ts";
@@ -92,9 +92,47 @@ test("the unit changes coordinates and header, not the shape", () => {
     assert.equal(mm[mm.indexOf("$EXTMAX") + 4], "50.8");
 });
 
-test("preview paths are closed", () => {
-    const f = flatten([0, -1, 0], [{ outer: true, edges: frontRect(2, 1) }]);
-    assert.match(toSvgPath(f), /^M.*Z$/);
+test("removing lines leaves the others where they were, as open paths", () => {
+    const f = flatten([0, -1, 0], [
+        { outer: true, edges: frontRect(16, 8) },
+        { outer: false, edges: [{ kind: "circle", center: [3, 0, 2], radius: 0.5 }] },
+    ]);
+    assert.deepEqual(toPreview(f).map((c) => [c.hole, c.lines.map((l) => l.line)]), [[true, [0]], [false, [1, 2, 3, 4]]]);
+    assert.deepEqual(withoutLines(f, []), f);
+    assert.deepEqual(withoutLines(f, [0]).contours, [f.contours[1]]);
+    assert.deepEqual(withoutLines(f, [0, 1, 2, 3, 4]).contours, []);
+
+    const ends = (removed: number[]) => withoutLines(f, removed).contours.map((c) =>
+        c.kind === "path" ? [c.closed, ...c.vertices.map((v) => `${Math.round(v.x)},${Math.round(v.y)}`)] : "circle");
+    const outline = f.contours[1];
+    const corners = outline.kind === "path" ? outline.vertices.map((v) => `${Math.round(v.x)},${Math.round(v.y)}`) : [];
+    const [a, b, c, d] = corners;
+    assert.deepEqual(ends([1]), ["circle", [false, b, c, d, a]]);
+    assert.deepEqual(ends([3]), ["circle", [false, d, a, b, c]], "one path, also across the first corner");
+    assert.deepEqual(ends([1, 3]), ["circle", [false, b, c], [false, d, a]]);
+    const open = toDxf(withoutLines(f, [1]), "mm").split("\r\n");
+    const at = open.indexOf("AcDbPolyline");
+    assert.deepEqual(open.slice(at + 1, at + 5), ["90", "4", "70", "0"], "the polyline isn't closed");
+});
+
+test("a curve is one line, however many points it has", () => {
+    const arc: Edge3 = { kind: "arc", start: [0, 0, 0], mid: [2, -1, 0], end: [4, 0, 0] };
+    const curve: Edge3 = { kind: "points", points: Array.from({ length: 21 }, (_, i): V3 => [4 - i / 5, 3 + Math.sin((i / 20) * Math.PI), 0]) };
+    const f = flatten([0, 0, 1], [{ outer: true, edges: [arc, line([4, 0, 0], [4, 3, 0]), curve, line([0, 3, 0], [0, 0, 0])] }]);
+    const [c] = toPreview(f);
+    assert.equal(c.lines.length, 4);
+    for (const { line: number } of c.lines) {
+        const [rest] = withoutLines(f, [number]).contours;
+        assert.ok(rest.kind === "path" && !rest.closed && !rest.vertices.slice(0, -1).some((v) => v.line === number));
+    }
+    const [only] = withoutLines(f, [1, 2, 3]).contours;
+    assert.ok(only.kind === "path" && only.vertices.length === 2 && only.vertices[0].bulge !== 0, "the arc stays an arc");
+});
+
+test("preview paths are closed, single lines are not", () => {
+    const [c] = toPreview(flatten([0, -1, 0], [{ outer: true, edges: frontRect(2, 1) }]));
+    assert.match(c.path, /^M[^M]*Z$/);
+    for (const { path } of c.lines) assert.match(path, /^M[^MLZ]*L[^MLZ]*$/);
 });
 
 test("file names", () => {

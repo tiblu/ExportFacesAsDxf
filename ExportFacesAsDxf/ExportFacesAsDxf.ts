@@ -8,7 +8,7 @@
 
 import { adsk } from "@adsk/fusion";
 import * as fs from "fs";
-import { flatten, toSvgPath } from "./lib/geometry";
+import { flatten, toPreview, withoutLines } from "./lib/geometry";
 import type { Edge3, FlatFace, V3 } from "./lib/geometry";
 import { isUnit, toDxf } from "./lib/dxf";
 import type { Unit } from "./lib/dxf";
@@ -194,7 +194,7 @@ function sendFaces(): void {
             error: i.error,
             width: i.flat?.width ?? 0,
             height: i.flat?.height ?? 0,
-            path: i.flat ? toSvgPath(i.flat) : "",
+            contours: i.flat ? toPreview(i.flat) : [],
         })),
     });
 }
@@ -267,7 +267,7 @@ function chooseFolder(): void {
     }
 }
 
-function exportFiles(request: { unit: unknown; files: { id: number; name: string; replace: boolean }[] }): void {
+function exportFiles(request: { unit: unknown; files: { id: number; name: string; replace: boolean; removedLines?: number[] }[] }): void {
     if (!session || !session.folder) return;
     const { unit, files } = request;
     if (!isUnit(unit)) throw new Error("Unknown unit.");
@@ -285,16 +285,18 @@ function exportFiles(request: { unit: unknown; files: { id: number; name: string
     const used = new Set<string>();
     const saved: { id: number; file: string }[] = [];
     const failed: { id: number; message: string }[] = [];
-    for (const { id, name } of files) {
+    for (const { id, name, removedLines = [] } of files) {
         const item = session.items.find((i) => i.id === id);
         const trimmed = name.trim();
         try {
             if (!item?.flat) throw new Error(item?.error || "This face is no longer selected.");
             const problem = nameProblem(trimmed) || (used.has(trimmed.toLowerCase()) ? "Same name as another file" : "");
             if (problem) throw new Error(problem);
+            const flat = withoutLines(item.flat, removedLines);
+            if (!flat.contours.length) throw new Error("All lines of this face are removed.");
             used.add(trimmed.toLowerCase());
             log(`saving ${trimmed}.dxf`);
-            fs.writeFileSync(`${session.folder.replace(/[\\/]+$/, "")}/${trimmed}.dxf`, toDxf(item.flat, unit));
+            fs.writeFileSync(`${session.folder.replace(/[\\/]+$/, "")}/${trimmed}.dxf`, toDxf(flat, unit));
             saved.push({ id, file: `${trimmed}.dxf` });
             session.existing.push(`${trimmed}.dxf`);
         } catch (e) {

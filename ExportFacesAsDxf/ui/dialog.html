@@ -30,7 +30,19 @@ body.measure{height:auto}
 #preview div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:6px 10px;border-top:1px solid #e4e4df}
 #preview b{font-weight:600;overflow-wrap:anywhere}
 #preview span{color:#47484b}
-svg path{fill:none;stroke:#111;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+svg path{fill:none;stroke:#111;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#preview #lines{min-height:31px;align-items:center;padding-top:0;border:0;color:#47484b}
+#lines i{font-style:normal}
+.area,.edge{cursor:pointer}
+svg .area{stroke:none;pointer-events:fill}
+.edge .hit{stroke:transparent;pointer-events:stroke}
+.single .hit{pointer-events:all}
+.edge .line{stroke-width:1.6;pointer-events:none}
+.area:focus-visible,.edge:focus-visible{outline:none}
+.area:focus-visible~.edge .line,.edge:focus-visible .line{stroke:#0a6cb0;stroke-width:3}
+.area:hover~.edge .line,.edge:hover .line{stroke:#b3261e;stroke-width:2.8}
+.edge.removed .line{stroke:#8d8f92;stroke-width:1.4;stroke-dasharray:3 4}
+.area:hover~.edge.removed .line,.edge.removed:hover .line{stroke:#0a6cb0;stroke-width:2.4}
 #list{flex:1;min-height:80px;margin-top:8px;overflow:auto}
 table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
 th{position:sticky;top:0;z-index:1;padding:6px 8px;background:#f7f7f5;border-bottom:1px solid #cfcfca;color:#47484b;font-weight:500;text-align:left}
@@ -72,7 +84,7 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
 <main id="edit" class="view">
   <div id="empty"><b>Connecting to Fusion…</b><span></span></div>
   <div id="files" hidden>
-    <div id="preview"><svg role="img" aria-label="Preview of the cut paths"><path stroke-width="1.6"></path></svg><div><b></b><span></span></div></div>
+    <div id="preview"><svg role="group" aria-label="Preview of the cut paths"></svg><div><b></b><span></span></div><div id="lines"><i role="status"></i><button class="link" type="button">Put back</button></div></div>
     <div id="list"><table>
       <thead><tr><th scope="col">Preview</th><th scope="col">File name</th><th scope="col">Size</th><th></th></tr></thead>
       <tbody></tbody>
@@ -99,7 +111,7 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
   const FOLDER_KEY = 'exportFacesAsDxf.folder';
 
   let faces = [];            // From the add-in, in selection order.
-  const names = new Map();   // Face id -> { name, initial }
+  const names = new Map();   // Face id -> { name, initial, removed: numbers of the lines to leave out }
   let active = null, designUnit = 'mm', unit = null, folder = '', existing = new Set(), busy = false;
   const rows = new Map();    // Face id -> table row, kept so typing never loses focus.
 
@@ -111,22 +123,95 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
   const length = (cm) => String(Number((cm * UNITS[unit][1]).toFixed(UNITS[unit][2])));
   const size = (f) => `${length(f.width)} × ${length(f.height)} ${unit}`;
 
-  function draw(svg, f) {
+  const linesText = (n) => `${n} ${n === 1 ? 'line' : 'lines'} removed`;
+  const linesOf = (f) => f.contours.flatMap((c) => c.lines);
+
+  function frame(svg, f) {
     const pad = Math.max(f.width, f.height) * 0.06 || 1;
     svg.setAttribute('viewBox', `${-pad} ${-pad} ${f.width + 2 * pad} ${f.height + 2 * pad}`);
-    $('path', svg).setAttribute('d', f.path);
   }
+  function element(tag, className, parent) {
+    const el = document.createElementNS(NS, tag);
+    if (className) el.setAttribute('class', className);
+    if (parent) parent.append(el);
+    return el;
+  }
+  /** A small picture of what will be in the file. */
   function picture(f) {
-    const svg = document.createElementNS(NS, 'svg');
+    const svg = element('svg'), { removed } = names.get(f.id);
     svg.setAttribute('aria-hidden', 'true');
-    svg.append(document.createElementNS(NS, 'path'));
-    draw(svg, f);
+    frame(svg, f);
+    element('path', '', svg).setAttribute('d', linesOf(f).filter((l) => !removed.has(l.line)).map((l) => l.path).join(''));
     return svg;
+  }
+
+  /** Makes part of the preview work as a button that removes lines, or puts them back if they're all gone. */
+  function removes(el, label, f, lines) {
+    const { removed } = names.get(f.id);
+    const toggle = () => {
+      const gone = lines.every((l) => removed.has(l));
+      for (const l of lines) if (gone) removed.delete(l); else removed.add(l);
+      changeLines(f);
+    };
+    el.setAttribute('role', 'button');
+    el.setAttribute('tabindex', '0');
+    el.setAttribute('aria-label', label);
+    el.onclick = toggle;
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } };
+  }
+
+  let previewed = null;      // The face in the large preview. It's only drawn again for another face, so a line keeps the focus.
+  let edges = [];            // The lines in it: { line, el }
+  function preview(f) {
+    const svg = $('#preview svg'), { removed } = names.get(f.id);
+    if (previewed !== f.id) {
+      previewed = f.id;
+      edges = [];
+      svg.replaceChildren();
+      frame(svg, f);
+      const pixels = Math.min(svg.clientWidth / svg.viewBox.baseVal.width, svg.clientHeight / svg.viewBox.baseVal.height) || 1;
+      // The outline first, so holes near it are on top.
+      for (const c of [...f.contours].reverse()) {
+        const group = element('g', '', svg), several = c.hole && c.lines.length > 1;
+        let reach = 12; // How wide the clickable strip along a line is, in pixels.
+        if (several) {
+          const area = element('path', 'area', group);
+          area.setAttribute('d', c.path);
+          removes(area, 'Whole hole', f, c.lines.map((l) => l.line));
+          const box = area.getBBox();
+          reach = Math.max(2, Math.min(reach, Math.min(box.width, box.height) * pixels * 0.4)); // Leaves room inside small holes.
+        }
+        for (const { line, path } of c.lines) {
+          const el = element('g', c.hole && !several ? 'edge single' : 'edge', group);
+          const hit = element('path', 'hit', el);
+          hit.setAttribute('d', path);
+          hit.style.strokeWidth = reach;
+          element('path', 'line', el).setAttribute('d', path);
+          removes(el, `Line ${line + 1}`, f, [line]);
+          edges.push({ line, el });
+        }
+      }
+    }
+    for (const { line, el } of edges) {
+      el.classList.toggle('removed', removed.has(line));
+      el.setAttribute('aria-pressed', String(removed.has(line)));
+    }
+    const holes = f.contours.some((c) => c.hole && c.lines.length > 1);
+    $('#lines i').textContent = removed.size ? `${linesText(removed.size)}. Click ${removed.size > 1 ? 'one' : 'it'} again to put it back.`
+      : f.error ? '' : `Click a line to remove it${holes ? ', or inside a hole to remove the whole hole' : ' from the file'}.`;
+    $('#lines button').hidden = !removed.size;
+    $('#lines button').textContent = removed.size > 1 ? 'Put all back' : 'Put back';
+    $('#lines button').onclick = () => { removed.clear(); changeLines(f); };
+  }
+  function changeLines(f) {
+    $('.thumb', rows.get(f.id)).replaceChildren(picture(f));
+    render();
   }
 
   function problem(f) {
     const name = names.get(f.id).name;
     if (f.error) return f.error;
+    if (linesOf(f).every((l) => names.get(f.id).removed.has(l.line))) return 'All lines are removed';
     if (!name.trim()) return 'Enter a file name';
     if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) return 'Can’t use \\ / : * ? " < > |';
     if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(name.trim())) return 'Windows doesn’t allow this name';
@@ -158,22 +243,22 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
 
     let bad = 0;
     for (const f of faces) {
-      const tr = rows.get(f.id), { name, initial } = names.get(f.id), error = problem(f);
+      const tr = rows.get(f.id), { name, initial, removed } = names.get(f.id), error = problem(f);
       const replaces = !error && existing.has(key(f.id) + '.dxf');
       if (error) bad++;
       tr.className = [f.id === active && 'active', error && 'bad', replaces && 'warn'].filter(Boolean).join(' ');
       $('.thumb', tr).setAttribute('aria-label', `Show ${name} in the large preview`);
       $('.x', tr).setAttribute('aria-label', `Remove ${name}`);
       $('input', tr).setAttribute('aria-invalid', String(!!error));
-      $('.note span', tr).textContent = error || (replaces ? 'Replaces the file in this folder' : `${f.component} › ${f.body}`);
+      $('.note span', tr).textContent = error || (replaces ? 'Replaces the file in this folder' : `${f.component} › ${f.body}`) + (removed.size ? ` · ${linesText(removed.size)}` : '');
       $('.link', tr).hidden = name === initial;
       tr.cells[2].textContent = f.error ? '' : size(f);
     }
     if (any) {
       const f = faces.find((o) => o.id === active);
-      draw($('#preview svg'), f);
+      preview(f);
       $('#preview b').textContent = `${names.get(f.id).name.trim()}.dxf`;
-      $('#preview span').textContent = f.error ? '' : size(f);
+      $('#preview div span').textContent = f.error ? '' : size(f);
     }
 
     $('#unit').value = unit || designUnit;
@@ -234,7 +319,7 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
         const used = new Set([...names.values()].flatMap((n) => [n.name.trim().toLowerCase(), n.initial.toLowerCase()]));
         let name = f.name;
         for (let i = 2; used.has(name.toLowerCase()); i++) name = `${f.name}-${i}`;
-        names.set(f.id, { name, initial: name });
+        names.set(f.id, { name, initial: name, removed: new Set() });
         rows.set(f.id, makeRow(f));
         active = f.id;
       }
@@ -302,7 +387,7 @@ select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-rad
     busy = true;
     $('#failure').hidden = true;
     render();
-    send('export', { unit, files: faces.map((f) => ({ id: f.id, name: names.get(f.id).name, replace: existing.has(key(f.id) + '.dxf') })) });
+    send('export', { unit, files: faces.map((f) => ({ id: f.id, name: names.get(f.id).name, replace: existing.has(key(f.id) + '.dxf'), removedLines: [...names.get(f.id).removed] })) });
   };
 
   unit = null;

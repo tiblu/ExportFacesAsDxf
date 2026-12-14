@@ -4,6 +4,7 @@ A Fusion (Fusion 360) add-in that saves the flat faces you select as DXF files f
 
 - Select any number of flat faces, from any component.
 - See a preview of the paths and the size of each part before you export.
+- Click any line in the preview to leave it out of the file, and click it again to put it back.
 - Edit every file name. The default is `<component name>-<body name>.dxf`.
 - Export in millimeters, centimeters, meters, inches or feet. The default is your design's unit.
 
@@ -22,7 +23,7 @@ Fusion may ask for permission to read the add-in's dialog page and to save files
 
 1. In the Design workspace, click **Export faces as DXF** in **Utilities > Add-Ins**.
 2. Click the faces you want to cut.
-3. Check the previews, and change the file names if you like.
+3. Check the previews. In the large preview, click any line you don't want cut, or click inside a hole to remove the whole hole. Change the file names if you like.
 4. Check the units, choose a folder and click **Export**.
 
 If a file with the same name is already in the folder, the add-in warns you before replacing it. It can't do that if Fusion isn't allowed to read the folder.
@@ -31,8 +32,8 @@ If the dialog is too small to show everything, it's probably collapsed to a tab 
 
 ## What's in the DXF
 
-- The outline of the face and its holes, with the holes first so they're cut before the part comes loose.
-- Closed polylines and circles, all on layer `0`. Arcs stay true arcs. Splines and ellipses become short straight lines, at most 0.005 mm off the curve.
+- The outline of the face and its holes, except the lines you removed, with the holes first so they're cut before the part comes loose.
+- Circles and closed polylines, or open ones where you removed a line, all on layer `0`. Arcs stay true arcs. Splines and ellipses become short straight lines, at most 0.005 mm off the curve.
 - The part as seen from outside the body, never mirrored. Its longest straight outer edge is lined up with the page, and its lower left corner is at 0,0.
 - AutoCAD 2000 format (`AC1015`), with the unit stored in the file.
 

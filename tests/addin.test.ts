@@ -99,10 +99,10 @@ test("selected faces are listed with a name, size and preview", async (t) => {
     const [front, bracket, open] = dialog.last("faces").faces;
     assert.equal(front.name, "Enclosure-Front");
     assert.ok(Math.abs(front.width - 16) < 1e-6 && Math.abs(front.height - 8) < 1e-6);
-    assert.match(front.path, /^M/);
+    assert.deepEqual(front.contours.map((c: any) => [c.hole, c.lines.length]), [[true, 1], [true, 4], [true, 1], [false, 4]]);
     assert.equal(bracket.name, "Bracket-Body1");
     assert.match(open.error, /isn't closed/);
-    assert.equal(open.path, "");
+    assert.deepEqual(open.contours, []);
 });
 
 test("removing a face keeps the others as they were", async (t) => {
@@ -180,6 +180,30 @@ test("each face is saved as its own DXF, in the chosen unit", async (t) => {
     near(sizeOf(readFileSync(join(folder, "front in.dxf"), "utf8")), [160 / 25.4, 80 / 25.4]);
 });
 
+test("lines removed in the preview are left out of that file only", async (t) => {
+    const { fusion, dialog, page } = await startWithDialog(t);
+    const folder = (fusion.folder = temporaryFolder(t));
+    page("chooseFolder");
+    dialog.select(faces.front, faces.bracket, faces.bracketSide);
+    const [front, bracket, side] = dialog.last("faces").faces;
+    const numbers = (contour: any) => contour.lines.map((l: any) => l.line);
+    const [circle, slot, , outline] = front.contours.map(numbers);
+    page("export", { unit: "mm", files: [
+        { id: front.id, name: "front", removedLines: [...circle, ...slot, outline[0], outline[2]] },
+        { id: bracket.id, name: "bracket", removedLines: [] },
+        { id: side.id, name: "side", removedLines: side.contours.flatMap(numbers) },
+    ] });
+    const entities = (name: string) => {
+        const dxf = readFileSync(join(folder, name), "utf8");
+        const closed = [...dxf.matchAll(/AcDbPolyline\r\n90\r\n\d+\r\n70\r\n(\d)/g)].map((m) => Number(m[1]));
+        return [count(dxf, "\r\nCIRCLE\r\n"), closed];
+    };
+    assert.deepEqual(entities("front.dxf"), [0, [1, 0, 0]], "the ellipse and two separate sides");
+    assert.deepEqual(entities("bracket.dxf"), [1, [1]]);
+    assert.deepEqual(dialog.last("exported").failed, [{ id: side.id, message: "All lines of this face are removed." }]);
+    assert.deepEqual(readdirSync(folder).sort(), ["bracket.dxf", "front.dxf"], "no empty file");
+});
+
 test("an existing file is only replaced after a warning", async (t) => {
     const { fusion, dialog, page } = await startWithDialog(t);
     fusion.folder = temporaryFolder(t);
@@ -228,7 +252,7 @@ test("everything works again after closing and reopening the dialog", async (t) 
         assert.equal(again.dialog.last("folder")?.folder, folder, "the folder is remembered");
         again.dialog.select(faces.front);
         const [front] = again.dialog.last("faces").faces;
-        assert.match(front.path, /^M/);
+        assert.match(front.contours[0].path, /^M/);
         again.page("chooseFolder");
         again.page("export", { unit: "mm", files: [{ id: front.id, name }] });
         assert.equal(again.dialog.last("exported").saved.length, 1);
