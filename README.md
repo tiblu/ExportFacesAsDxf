@@ -49,13 +49,17 @@ The add-in is written in TypeScript, which Fusion runs directly, so there's no b
 | `ExportFacesAsDxf/ExportFacesAsDxf.ts` | Everything that uses the Fusion API |
 | `ExportFacesAsDxf/lib/` | Geometry, DXF writing, file names and paths, without the Fusion API |
 | `ExportFacesAsDxf/ui/dialog.html` | The dialog page |
-| `tests/` | Tests for `lib/` |
+| `tests/lib.test.ts` | Tests for `lib/` |
+| `tests/addin.test.ts` | Tests for the whole add-in, in a simulated Fusion |
+| `tests/fusion.ts` | The simulated Fusion |
 
 Run the tests with Node.js 22.18 or later. There's nothing to install:
 
 ```sh
 node --test "tests/*.test.ts"
 ```
+
+The simulated Fusion covers only what the add-in uses, and the dialog page isn't tested, so try changes in Fusion too.
 
 The add-in writes what it's doing to Fusion's **Text Commands** window, in lines that start with `Export faces as DXF:`.
 
