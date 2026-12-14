@@ -1,0 +1,62 @@
+# ExportFacesAsDxf
+
+A Fusion (Fusion 360) add-in that saves the flat faces you select as DXF files for laser cutting, one file per face.
+
+- Select any number of flat faces, from any component.
+- See a preview of the paths and the size of each part before you export.
+- Edit every file name. The default is `<component name>-<body name>.dxf`.
+- Export in millimeters, centimeters, meters, inches or feet. The default is your design's unit.
+
+## Install
+
+1. Download or clone this repository.
+2. In Fusion, open **Utilities > Add-Ins > Scripts and Add-Ins**.
+3. Click **+** and choose the inner `ExportFacesAsDxf` folder, the one that contains `ExportFacesAsDxf.manifest`.
+4. Select **ExportFacesAsDxf** in the list and run it.
+
+To have the button available every time Fusion starts, turn on **Run on Startup** for the add-in.
+
+Fusion may ask for permission to read the add-in's dialog page and to save files in the folder you choose.
+
+## Use
+
+1. In the Design workspace, click **Export faces as DXF** in **Utilities > Add-Ins**.
+2. Click the faces you want to cut.
+3. Check the previews, and change the file names if you like.
+4. Check the units, choose a folder and click **Export**.
+
+If a file with the same name is already in the folder, the add-in warns you before replacing it. It can't do that if Fusion isn't allowed to read the folder.
+
+If the dialog is too small to show everything, it's probably collapsed to a tab at the side of the window. Click **«** above the tab to expand it.
+
+## What's in the DXF
+
+- The outline of the face and its holes, with the holes first so they're cut before the part comes loose.
+- Closed polylines and circles, all on layer `0`. Arcs stay true arcs. Splines and ellipses become short straight lines, at most 0.005 mm off the curve.
+- The part as seen from outside the body, never mirrored. Its longest straight outer edge is lined up with the page, and its lower left corner is at 0,0.
+- AutoCAD 2000 format (`AC1015`), with the unit stored in the file.
+
+Sketches, points, construction geometry and projected geometry aren't exported. The paths aren't adjusted for the width of the laser cut (kerf).
+
+**Check the size before you cut.** Some laser programs ignore the unit stored in a DXF. If a part comes in 10 or 25.4 times too large or too small, change the program's import unit or export in the unit it expects.
+
+## Development
+
+The add-in is written in TypeScript, which Fusion runs directly, so there's no build step.
+
+| Path | Contents |
+|---|---|
+| `ExportFacesAsDxf/ExportFacesAsDxf.ts` | Everything that uses the Fusion API |
+| `ExportFacesAsDxf/lib/` | Geometry, DXF writing, file names and paths, without the Fusion API |
+| `ExportFacesAsDxf/ui/dialog.html` | The dialog page |
+| `tests/` | Tests for `lib/` |
+
+Run the tests with Node.js 22.18 or later. There's nothing to install:
+
+```sh
+node --test "tests/*.test.ts"
+```
+
+The add-in writes what it's doing to Fusion's **Text Commands** window, in lines that start with `Export faces as DXF:`.
+
+So far it has only been used in Fusion on Windows. The manifest also allows macOS, but that's untested.
