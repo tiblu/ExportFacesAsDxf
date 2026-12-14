@@ -1,0 +1,5 @@
+# Written by Fusion: the permissions given on this computer
+*.user.json
+
+node_modules/
+.DS_Store

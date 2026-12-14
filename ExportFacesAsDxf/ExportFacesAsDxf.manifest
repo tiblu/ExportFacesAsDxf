@@ -1,0 +1,14 @@
+{
+	"autodeskProduct":	"Fusion",
+	"type":	"addin",
+	"id":	"7548fb35-eda8-470e-914d-bb9ca03b7cb7",
+	"author":	"",
+	"description":	{
+		"":	"Create DXF for cutting from selected faces"
+	},
+	"version":	"0.1.14",
+	"runOnStartup":	false,
+	"supportedOS":	"windows|mac",
+	"editEnabled":	true,
+	"iconFilename":	"ScriptIcon.svg"
+}

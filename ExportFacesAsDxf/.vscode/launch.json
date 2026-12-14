@@ -1,0 +1,27 @@
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Fusion: Run TypeScript",
+			"type": "node",
+			"request": "attach",
+			"websocketAddress": "ws://127.0.0.1:9229/id-${workspaceFolder}/${workspaceFolderBasename}.ts?run",
+			"trace": true,
+			"continueOnAttach": false,
+			"sourceMaps": true,
+			"localRoot": null,
+			"remoteRoot": null
+		},
+		{
+			"name": "Fusion: Attach TypeScript",
+			"type": "node",
+			"request": "attach",
+			"websocketAddress": "ws://127.0.0.1:9229/id-${workspaceFolder}/${workspaceFolderBasename}.ts",
+			"trace": true,
+			"continueOnAttach": true,
+			"sourceMaps": true,
+			"localRoot": null,
+			"remoteRoot": null
+		}
+	]
+}

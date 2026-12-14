@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export faces as DXF</title>
+<style>
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#f7f7f5;color:#1c1d1f;font:400 13px/1.4 "Segoe UI",-apple-system,"Helvetica Neue",Arial,sans-serif}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.btn{min-height:34px;padding:0 14px;border:1px solid #a9aaa6;border-radius:4px;background:#fff;font-weight:500}
+.btn.main{border-color:#0a6cb0;background:#0a6cb0;color:#fff;font-weight:600}
+.btn:disabled{border-color:#dededa;background:#dededa;color:#5d5f63;cursor:default}
+.link{padding:0;border:0;background:none;color:#07588f;font-weight:500}
+:focus-visible{outline:2px solid #0a6cb0;outline-offset:1px}
+.view{flex:1;display:flex;flex-direction:column;min-height:0}
+#empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px;text-align:center}
+#empty{min-height:130px}
+body.measure{height:auto}
+.measure #collapsed{display:none}
+#collapsed{flex:none;margin:0;padding:8px 12px;background:#e6f2fb;font-weight:500}
+.measure .view,.measure #files,.measure #list,.measure #saved,.measure #empty{flex:none;overflow:visible}
+#empty b{font-size:15px;font-weight:600}
+#empty span{max-width:320px;color:#47484b}
+#files{flex:1;display:flex;flex-direction:column;min-height:0}
+#preview{flex:none;margin:10px 12px 0;background:#fff;border:1px solid #cfcfca;border-radius:4px}
+#preview svg{display:block;width:100%;height:170px}
+#preview div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 16px;padding:6px 10px;border-top:1px solid #e4e4df}
+#preview b{font-weight:600;overflow-wrap:anywhere}
+#preview span{color:#47484b}
+svg path{fill:none;stroke:#111;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+#list{flex:1;min-height:80px;margin-top:8px;overflow:auto}
+table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+th{position:sticky;top:0;z-index:1;padding:6px 8px;background:#f7f7f5;border-bottom:1px solid #cfcfca;color:#47484b;font-weight:500;text-align:left}
+td{padding:7px 8px;border-bottom:1px solid #e4e4df}
+th:first-child,td:first-child{width:84px;padding-left:12px}
+th:nth-child(3){width:116px}
+th:last-child{width:40px}td:last-child{padding:0}
+tr.active td{background:#e6f2fb}
+.thumb{display:block;width:64px;height:48px;padding:0;border:1px solid #cfcfca;border-radius:3px;background:#fff}
+.active .thumb{border-color:#0a6cb0}
+.thumb svg,#saved svg{display:block;width:100%;height:100%}
+.name{display:flex;align-items:center;height:30px;border:1px solid #a9aaa6;border-radius:4px;background:#fff}
+.name input{flex:1;height:28px;padding:0 0 0 8px;border:0;border-radius:4px;background:none;font-weight:500}
+.name:focus-within{outline:2px solid #0a6cb0;outline-offset:1px}.name input:focus-visible{outline:none}
+.name span{padding:0 8px 0 2px;color:#5d5f63}
+.bad .name{border-color:#b3261e}
+.note{display:flex;justify-content:space-between;gap:8px;margin-top:3px;font-size:12px;line-height:16px;color:#55575b}
+.bad .note span{color:#b3261e}.warn .note span{color:#8a4b00}
+.x{width:36px;height:40px;padding:0;border:0;background:none;color:#47484b}
+.x svg{display:block;margin:auto}.x path{stroke:currentColor;stroke-width:1.6}
+.row{flex:none;display:flex;align-items:center;gap:10px;padding:10px 12px 0}
+.row>label,.row>.label{width:44px;color:#47484b}
+.row .grow{flex:1;overflow-wrap:anywhere}
+select{width:150px;height:34px;padding:0 8px;border:1px solid #a9aaa6;border-radius:4px;background:#fff;font-weight:500}
+#problem{color:#b3261e;font-weight:500}
+#failure{flex:none;margin:10px 12px 0;padding:8px 10px;border:1px solid #b3261e;border-radius:4px;background:#fdeeec;overflow-wrap:anywhere}
+.foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:10px 12px 12px}
+.foot span{flex:1 1 140px}
+#done h1{margin:0;padding:16px 12px 2px;font-size:20px;line-height:26px;font-weight:600}
+#done p{margin:0;padding:0 12px 12px;color:#47484b;overflow-wrap:anywhere}
+#saved{flex:1;min-height:0;overflow:auto;margin:0 12px;padding:0;list-style:none;border-top:1px solid #cfcfca}
+#saved li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid #e4e4df}
+#saved .box{flex:none;width:64px;height:48px;background:#fff;border:1px solid #cfcfca;border-radius:3px}
+#saved b{display:block;font-weight:500;overflow-wrap:anywhere}#saved span{color:#47484b}
+</style>
+</head>
+<body>
+<p id="collapsed" hidden>This dialog is collapsed. Click <b>«</b> above its tab to see everything.</p>
+<main id="edit" class="view">
+  <div id="empty"><b>Connecting to Fusion…</b><span></span></div>
+  <div id="files" hidden>
+    <div id="preview"><svg role="img" aria-label="Preview of the cut paths"><path stroke-width="1.6"></path></svg><div><b></b><span></span></div></div>
+    <div id="list"><table>
+      <thead><tr><th scope="col">Preview</th><th scope="col">File name</th><th scope="col">Size</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </div>
+  <div id="failure" role="alert" hidden></div>
+  <div class="row"><label for="unit">Units</label>
+    <select id="unit"><option value="mm">Millimeters</option><option value="cm">Centimeters</option><option value="m">Meters</option><option value="in">Inches</option><option value="ft">Feet</option></select>
+    <span id="unitNote" class="grow"></span></div>
+  <div class="row"><span class="label">Folder</span><span id="folder" class="grow"></span><button id="choose" class="btn" type="button" disabled>Choose</button></div>
+  <div class="foot"><span id="problem" role="status"></span><button id="export" class="btn main" type="button" disabled>Export</button></div>
+</main>
+<main id="done" class="view" hidden>
+  <h1 role="status"></h1><p></p><ul id="saved"></ul>
+  <div class="foot"><button id="again" class="btn" type="button">Export more faces</button></div>
+</main>
+<script>
+{
+  const $ = (s, root = document) => root.querySelector(s);
+  const say = (title, text) => { $('#empty b').textContent = title; $('#empty span').textContent = text; };
+  let connected = false;
+  const NS = 'http://www.w3.org/2000/svg';
+  const UNITS = { mm: ['millimeters', 10, 2], cm: ['centimeters', 1, 3], m: ['meters', 0.01, 4], in: ['inches', 1 / 2.54, 3], ft: ['feet', 1 / 30.48, 4] };
+  const FOLDER_KEY = 'exportFacesAsDxf.folder';
+
+  let faces = [];            // From the add-in, in selection order.
+  const names = new Map();   // Face id -> { name, initial }
+  let active = null, designUnit = 'mm', unit = null, folder = '', existing = new Set(), busy = false;
+  const rows = new Map();    // Face id -> table row, kept so typing never loses focus.
+
+  const send = (action, data = {}) => {
+    const reply = window.adsk.fusionSendData(action, JSON.stringify(data));
+    if (reply && reply.catch) reply.catch((e) => console.log(e));
+  };
+  const key = (id) => names.get(id).name.trim().toLowerCase();
+  const length = (cm) => String(Number((cm * UNITS[unit][1]).toFixed(UNITS[unit][2])));
+  const size = (f) => `${length(f.width)} × ${length(f.height)} ${unit}`;
+
+  function draw(svg, f) {
+    const pad = Math.max(f.width, f.height) * 0.06 || 1;
+    svg.setAttribute('viewBox', `${-pad} ${-pad} ${f.width + 2 * pad} ${f.height + 2 * pad}`);
+    $('path', svg).setAttribute('d', f.path);
+  }
+  function picture(f) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(document.createElementNS(NS, 'path'));
+    draw(svg, f);
+    return svg;
+  }
+
+  function problem(f) {
+    const name = names.get(f.id).name;
+    if (f.error) return f.error;
+    if (!name.trim()) return 'Enter a file name';
+    if (/[\\/:*?"<>|\u0000-\u001f]/.test(name)) return 'Can’t use \\ / : * ? " < > |';
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(name.trim())) return 'Windows doesn’t allow this name';
+    if (faces.some((o) => o !== f && key(o.id) === key(f.id))) return 'Same name as another file';
+    return '';
+  }
+
+  function makeRow(f) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td><button class="thumb" type="button"></button></td><td><div class="name"><input type="text" spellcheck="false" autocomplete="off"><span>.dxf</span></div><div class="note"><span></span><button class="link" type="button">Reset</button></div></td><td></td><td><button class="x" type="button"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14"><path d="M2 2l10 10M12 2L2 12"></path></svg></button></td>';
+    const pick = () => { if (active !== f.id) { active = f.id; render(); } };
+    const input = $('input', tr), thumb = $('.thumb', tr);
+    thumb.append(picture(f));
+    thumb.onclick = pick;
+    input.setAttribute('aria-label', `File name for ${f.component} ${f.body}`);
+    input.value = names.get(f.id).name;
+    input.onfocus = pick;
+    input.oninput = () => { names.get(f.id).name = input.value; render(); };
+    $('.link', tr).onclick = () => { names.get(f.id).name = input.value = names.get(f.id).initial; render(); };
+    $('.x', tr).onclick = () => send('remove', { id: f.id });
+    return tr;
+  }
+
+  function render() {
+    const any = faces.length > 0;
+    $('#empty').hidden = any;
+    $('#files').hidden = !any;
+    if (any && !faces.some((f) => f.id === active)) active = faces[0].id;
+
+    let bad = 0;
+    for (const f of faces) {
+      const tr = rows.get(f.id), { name, initial } = names.get(f.id), error = problem(f);
+      const replaces = !error && existing.has(key(f.id) + '.dxf');
+      if (error) bad++;
+      tr.className = [f.id === active && 'active', error && 'bad', replaces && 'warn'].filter(Boolean).join(' ');
+      $('.thumb', tr).setAttribute('aria-label', `Show ${name} in the large preview`);
+      $('.x', tr).setAttribute('aria-label', `Remove ${name}`);
+      $('input', tr).setAttribute('aria-invalid', String(!!error));
+      $('.note span', tr).textContent = error || (replaces ? 'Replaces the file in this folder' : `${f.component} › ${f.body}`);
+      $('.link', tr).hidden = name === initial;
+      tr.cells[2].textContent = f.error ? '' : size(f);
+    }
+    if (any) {
+      const f = faces.find((o) => o.id === active);
+      draw($('#preview svg'), f);
+      $('#preview b').textContent = `${names.get(f.id).name.trim()}.dxf`;
+      $('#preview span').textContent = f.error ? '' : size(f);
+    }
+
+    $('#unit').value = unit || designUnit;
+    $('#unitNote').textContent = unit === designUnit ? 'Same as this design' : `This design uses ${UNITS[designUnit][0]}`;
+    $('#folder').textContent = folder || 'Choose where to save the files';
+    $('#choose').textContent = folder ? 'Change' : 'Choose';
+    $('#choose').disabled = false;
+    $('#choose').classList.toggle('main', !folder);
+    $('#problem').textContent = bad ? `Fix ${bad} ${bad === 1 ? 'file' : 'files'} to export` : any && !folder ? 'Choose a folder to export' : '';
+    const button = $('#export');
+    button.disabled = !any || bad > 0 || !folder || busy;
+    button.textContent = any ? `Export ${faces.length} ${faces.length === 1 ? 'file' : 'files'}` : 'Export';
+    fit();
+  }
+
+  // Asks for enough height to show everything without scrolling, up to what fits on the screen.
+  let asked = 0;
+  function fit() {
+    document.body.classList.add('measure');
+    const needed = Math.ceil(document.body.getBoundingClientRect().height);
+    document.body.classList.remove('measure');
+    const height = Math.min(needed, Math.max(400, screen.availHeight - 260));
+    if (height === asked || !(window.adsk && window.adsk.fusionSendData)) return;
+    asked = height;
+    askForRoom(height, 3);
+  }
+  function askForRoom(height, tries) {
+    if (height !== asked) return;
+    send('size', { height, has: innerHeight, width: innerWidth });
+    setTimeout(() => {
+      if (innerHeight < height && tries > 1) askForRoom(height, tries - 1);
+      else hint();
+    }, 600);
+  }
+  // Fusion keeps the dialog small while it's collapsed to a tab at the side of the window.
+  const hint = () => { $('#collapsed').hidden = innerHeight >= 220; };
+
+  function show(view) {
+    $('#edit').hidden = view !== 'edit';
+    $('#done').hidden = view !== 'done';
+    fit();
+  }
+
+  const incoming = {
+    faces(data) {
+      if (!connected) {
+        connected = true;
+        say('Click the faces you want to cut', 'Each face becomes its own DXF file. Only flat faces can be selected.');
+      }
+      const before = faces.map((f) => f.id).join();
+      designUnit = data.unit;
+      unit = unit || designUnit;
+      faces = data.faces;
+      const ids = new Set(faces.map((f) => f.id));
+      for (const id of [...names.keys()]) if (!ids.has(id)) { names.delete(id); rows.delete(id); }
+      for (const f of faces) {
+        if (names.has(f.id)) continue;
+        const used = new Set([...names.values()].flatMap((n) => [n.name.trim().toLowerCase(), n.initial.toLowerCase()]));
+        let name = f.name;
+        for (let i = 2; used.has(name.toLowerCase()); i++) name = `${f.name}-${i}`;
+        names.set(f.id, { name, initial: name });
+        rows.set(f.id, makeRow(f));
+        active = f.id;
+      }
+      const body = $('tbody');
+      const wanted = faces.map((f) => rows.get(f.id));
+      if (wanted.length !== body.children.length || wanted.some((r, i) => r !== body.children[i])) body.replaceChildren(...wanted);
+      if (before !== faces.map((f) => f.id).join()) { $('#failure').hidden = true; show('edit'); }
+      render();
+    },
+    folder(data) {
+      folder = data.folder;
+      existing = new Set(data.existing.map((f) => f.toLowerCase()));
+      try { if (folder) localStorage.setItem(FOLDER_KEY, folder); } catch (e) { /* Only a convenience. */ }
+      render();
+    },
+    confirm({ count }) {
+      busy = false;
+      $('#failure').textContent = `${count} ${count === 1 ? 'file is' : 'files are'} already in this folder. Rename or click Export again to replace.`;
+      $('#failure').hidden = false;
+      render();
+    },
+    exported({ saved, failed }) {
+      busy = false;
+      if (failed.length) {
+        const reasons = [...new Set(failed.map((f) => f.message.replace(/\.?\s*$/, '.')))].join(' ');
+        const done = saved.length ? `${saved.length} of ${saved.length + failed.length} files were saved. ` : '';
+        $('#failure').textContent = `${done}Couldn’t save ${failed.length} ${failed.length === 1 ? 'file' : 'files'}: ${reasons} If Fusion is blocking file access, allow this add-in to write files, then export again.`;
+        $('#failure').hidden = false;
+        render();
+        return;
+      }
+      $('#failure').hidden = true;
+      $('#done h1').textContent = `${saved.length} DXF ${saved.length === 1 ? 'file' : 'files'} saved`;
+      $('#done p').textContent = folder;
+      $('#saved').replaceChildren(...saved.map((s) => {
+        const f = faces.find((o) => o.id === s.id), li = document.createElement('li');
+        li.innerHTML = '<div class="box"></div><div><b></b><span></span></div>';
+        $('.box', li).append(picture(f));
+        $('b', li).textContent = s.file;
+        $('span', li).textContent = size(f);
+        return li;
+      }));
+      render();
+      show('done');
+    }
+  };
+
+  window.fusionJavaScriptHandler = {
+    handle(action, data) {
+      try {
+        if (incoming[action]) incoming[action](JSON.parse(data));
+        return 'OK';
+      } catch (e) {
+        console.log(action, e);
+        return 'FAILED';
+      }
+    }
+  };
+
+  addEventListener('resize', hint);
+  $('#unit').onchange = (e) => { unit = e.target.value; render(); };
+  $('#choose').onclick = () => send('chooseFolder');
+  $('#again').onclick = () => { show('edit'); send('clear'); };
+  $('#export').onclick = () => {
+    busy = true;
+    $('#failure').hidden = true;
+    render();
+    send('export', { unit, files: faces.map((f) => ({ id: f.id, name: names.get(f.id).name, replace: existing.has(key(f.id) + '.dxf') })) });
+  };
+
+  unit = null;
+  $('#unitNote').textContent = '';
+  // Fusion adds window.adsk a moment after the page loads. Keep asking until the add-in answers.
+  const opened = Date.now();
+  const hello = () => {
+    if (connected) return;
+    if (window.adsk && window.adsk.fusionSendData) {
+      let last = '';
+      try { last = localStorage.getItem(FOLDER_KEY) || ''; } catch (e) { /* Only a convenience. */ }
+      send('ready', { folder: last });
+      setTimeout(hello, 1000);
+    } else setTimeout(hello, 50);
+    if (Date.now() - opened > 6000) say('Can’t connect to Fusion', 'Close this dialog and open it again.');
+  };
+  hello();
+}
+</script>
+</body>
+</html>
